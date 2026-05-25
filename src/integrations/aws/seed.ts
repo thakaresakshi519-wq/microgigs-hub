@@ -1,9 +1,10 @@
 import { db } from "./client";
-import { PutCommand } from "@aws-sdk/lib-dynamodb";
+import { PutCommand, ScanCommand, DeleteCommand } from "@aws-sdk/lib-dynamodb";
 import { DYNAMODB_TABLE_NAME } from "./config";
 import { v4 as uuidv4 } from "uuid";
 
 const MOCK_GIGS = [
+  // ... (keeping the 12 updated gigs)
   {
     title: "iOS Fitness Tracker App",
     description: "Develop a basic iOS fitness tracking application using SwiftUI. Core features should include step counting and workout history visualization.",
@@ -126,8 +127,36 @@ const MOCK_GIGS = [
   }
 ];
 
+export const cleanupOldGigs = async () => {
+  console.log("Cleaning up old gigs with low rates...");
+  try {
+    const response = await db.send(new ScanCommand({
+      TableName: DYNAMODB_TABLE_NAME,
+      FilterExpression: "begins_with(PK, :pk)",
+      ExpressionAttributeValues: { ":pk": "GIG#" }
+    }));
+
+    const gigs = response.Items || [];
+    for (const gig of gigs) {
+      if (gig.budget < 1500) {
+        console.log(`Deleting/Updating gig with low rate: ${gig.title} (₹${gig.budget})`);
+        await db.send(new DeleteCommand({
+          TableName: DYNAMODB_TABLE_NAME,
+          Key: {
+            PK: gig.PK,
+            SK: gig.SK
+          }
+        }));
+      }
+    }
+  } catch (error) {
+    console.error("Cleanup error:", error);
+  }
+};
+
 export const seedMockGigs = async (clientId: string) => {
   console.log("Starting to seed mock gigs...");
+  await cleanupOldGigs();
   let index = 0;
   for (const gig of MOCK_GIGS) {
     const id = `mock-gig-${index}`;
